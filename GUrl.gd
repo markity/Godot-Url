@@ -21,6 +21,7 @@ class _Internal:
 			"after": "",
 			"found": false
 		}
+		
 		var idx: int = s.find(sep, 0)
 		if idx >= 0:
 			ret["before"] = s.substr(0, idx)
@@ -29,6 +30,35 @@ class _Internal:
 			return ret
 		ret["before"] = s
 		return ret
+
+	static func parse_query(query: String) -> Variant:
+		var cut_result: Dictionary = {}
+		
+		var m: Dictionary = {}
+		while !query.is_empty():
+			cut_result = _Internal.string_cut(query, "&")
+			var key: String = cut_result["before"]
+			query = cut_result["after"]
+			if key.contains(";"):
+				return null
+			if key == "":
+				return null
+			cut_result = _Internal.string_cut(key, "=")
+			key = cut_result["before"]
+			var value: String = cut_result["after"]
+			var k_a = Url._query_unescape(key)
+			if k_a == null:
+				return null
+			var v_a = Url._query_unescape(value)
+			if v_a == null:
+				return null
+			var k: String = k_a
+			var v: String = v_a
+			if !m.has(k):
+				m[k] = PackedStringArray()
+			var tobe_append: PackedStringArray = m[k]
+			tobe_append.append(v)
+		return m
 
 class UserInfo:
 	var username: String
@@ -46,6 +76,7 @@ class Url:
 	var raw_query: String
 	var fragment: String
 	var raw_fragment: String
+	var headers: Dictionary
 	
 	static func _string_contains_ctl_byte(s: String):
 		var bytes: PackedByteArray = s.to_utf8_buffer()
@@ -133,8 +164,6 @@ class Url:
 					return false
 		match byte:
 			ord("-"), ord("_"), ord("."), ord("~"):
-				if byte == ord("."):
-					print("should have")
 				return false
 			ord("$"), ord("&"), ord("+"), ord(","), ord("/"),\
 			ord(":"), ord(";"), ord("="), ord("?"), ord("@"):
@@ -214,7 +243,6 @@ class Url:
 				if mode == _Internal.EncodingMode.EncodeHost\
 				&& _unhex(bytes[i+1]) < 8\
 				&& bytes.slice(i, i+3) != "%25".to_ascii_buffer():
-					print("9999")
 					return null
 				if mode == _Internal.EncodingMode.EncodeZone:
 					var v: int = _unhex(bytes[i+1])<<4 | _unhex(bytes[i+2])
@@ -473,22 +501,31 @@ class Url:
 			return null
 		
 		return url
+	
+	func query() -> Variant:
+		return _Internal.parse_query(self.raw_query)
 
+# Dictionary[String, PackedStringArray] or null(when error)
+func parse_query(query: String) -> Variant:
+	return _Internal.parse_query(query)
 
 func parse_raw_url(raw_url: String) -> Url:
-		var cut_result: Dictionary = _Internal.string_cut(raw_url, "#")
-		var u: String = cut_result["before"]
-		var frag: String = cut_result["after"]
-		print("a: ", u)
-		print("b: ", frag )
-		var url: Url = Url._parse_url(raw_url, false)
-		if url == null:
-			return null
-		if frag == "":
-			return url
-		if !url._set_fragment(frag):
-			return null
+	var cut_result: Dictionary = _Internal.string_cut(raw_url, "#")
+	var u: String = cut_result["before"]
+	var frag: String = cut_result["after"]
+	var url: Url = Url._parse_url(u, false)
+	if url == null:
+		return null
+	if frag == "":
 		return url
+	if !url._set_fragment(frag):
+		return null
+	var query_a: Variant = parse_query(url.raw_query)
+	if query_a == null:
+		return null
+	var query: Dictionary = query_a
+	url.headers = query
+	return url
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
